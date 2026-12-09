@@ -110,6 +110,9 @@
   .read label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
   .read select, .read input[type=text] { width: 100%; }
   select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  .voicerow { display: flex; gap: 6px; }
+  .voicerow select, .voicerow input { flex: 1; min-width: 0; }
+  #ttsPreview { flex: none; white-space: nowrap; }
   #ttsSpeedBox { grid-column: 1 / -1; }
   #ttsSpeedBox div { display: flex; align-items: center; gap: 10px; color: var(--text); }
   #ttsSpeed { flex: 1; accent-color: var(--accent); }
@@ -148,9 +151,15 @@
 <section id="readView"><div class="wrap read">
   <div class="grid">
     <label>Modèle de voix<select id="ttsModel"><option>Chargement…</option></select></label>
-    <label>Voix
-      <select id="ttsVoice"></select>
-      <input id="ttsVoiceFree" type="text" placeholder="Nom de voix (facultatif)" autocomplete="off" hidden>
+    <label>Personne qui parle
+      <div class="voicerow">
+        <select id="ttsPerson"></select>
+        <input id="ttsVoiceFree" type="text" placeholder="Nom de voix (facultatif)" autocomplete="off" hidden>
+        <button id="ttsPreview" type="button" title="Écouter un extrait de cette voix">▶ Extrait</button>
+      </div>
+    </label>
+    <label id="ttsEmotionBox" hidden>Émotion
+      <select id="ttsEmotion"></select>
     </label>
     <label id="ttsSpeedBox" hidden>Vitesse
       <div><input id="ttsSpeed" type="range" step="0.05" value="1"><span id="ttsSpeedVal">1</span></div>
@@ -583,22 +592,26 @@ function onTtsModel(restore = false) {
   const m = ttsModel();
   if (!m) return;
   store('testeur-ia-tts-model', m.id);
-  const vsel = $('ttsVoice');
-  vsel.innerHTML = '';
-  vsel.hidden = m.openVoice;
+  PERSONS = groupVoices(m.voices);
+  const psel = $('ttsPerson');
+  psel.innerHTML = '';
+  psel.hidden = m.openVoice;
   $('ttsVoiceFree').hidden = !m.openVoice;
-  for (const v of m.voices) {
+  for (const p of PERSONS) {
     const o = document.createElement('option');
-    o.value = v; o.textContent = v;
-    vsel.appendChild(o);
+    o.value = p.key; o.textContent = p.label;
+    psel.appendChild(o);
   }
   const savedVoice = load('testeur-ia-tts-voice:' + m.id);
-  if (m.openVoice) $('ttsVoiceFree').value = savedVoice || '';
-  else if (savedVoice && m.voices.includes(savedVoice)) vsel.value = savedVoice;
-  else {
+  if (m.openVoice) {
+    $('ttsVoiceFree').value = savedVoice || '';
+    $('ttsEmotionBox').hidden = true;
+  } else {
+    let person = PERSONS.find((p) => p.voices.some((v) => v.id === savedVoice));
     // par défaut, une voix française si le modèle en propose une
-    const fr = m.voices.find((v) => /^fr([_-]|$)|french|fran[cç]ais/i.test(v));
-    if (fr) vsel.value = fr;
+    if (!person) person = PERSONS.find((p) => p.lang === 'fr') || PERSONS.find((p) => /french|fran[cç]ais/i.test(p.name)) || PERSONS[0];
+    if (person) psel.value = person.key;
+    onPerson(person?.voices.some((v) => v.id === savedVoice) ? savedVoice : null);
   }
 
   $('ttsSpeedBox').hidden = !m.speed;
@@ -611,8 +624,65 @@ function onTtsModel(restore = false) {
   }
   $('ttsInstr').hidden = !m.instructions;
 }
+// Regroupe les voix « langue_prénom_émotion » (ex. fr_marie_happy) par personne.
+let PERSONS = [];
+const LANGS = { fr: 'français', en: 'anglais US', gb: 'anglais UK', us: 'anglais US', es: 'espagnol', de: 'allemand', it: 'italien', pt: 'portugais', nl: 'néerlandais' };
+const GENDER = { marie: 'femme', jane: 'femme', paul: 'homme', oliver: 'homme' };
+const EMOTIONS = {
+  neutral: 'neutre', happy: 'joie', sad: 'tristesse', angry: 'colère', cheerful: 'gaieté', confident: 'assurance',
+  excited: 'enthousiasme', frustrated: 'frustration', curious: 'curiosité', confused: 'perplexité',
+  jealousy: 'jalousie', sarcasm: 'sarcasme', shameful: 'honte',
+};
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function groupVoices(voices) {
+  const named = new Map();
+  const others = [];
+  for (const v of voices) {
+    const mm = /^([a-z]{2})_([a-z]+)_([a-z]+)$/i.exec(v);
+    if (!mm) { others.push({ key: 'v:' + v, label: v, name: v, lang: '', voices: [{ id: v, emotion: '' }] }); continue; }
+    const lang = mm[1].toLowerCase(), first = mm[2].toLowerCase(), key = lang + '_' + first;
+    if (!named.has(key)) {
+      const bits = [GENDER[first], LANGS[lang] || lang].filter(Boolean);
+      named.set(key, { key, label: `${cap(first)} (${bits.join(' · ')})`, name: cap(first), lang, voices: [] });
+    }
+    named.get(key).voices.push({ id: v, emotion: mm[3].toLowerCase() });
+  }
+  const list = [...named.values()].sort((a, b) => (b.lang === 'fr') - (a.lang === 'fr') || a.name.localeCompare(b.name));
+  return list.concat(others);
+}
+
+function currentPerson() { return PERSONS.find((p) => p.key === $('ttsPerson').value); }
+
+function onPerson(preferVoice) {
+  const p = currentPerson();
+  const box = $('ttsEmotionBox');
+  const esel = $('ttsEmotion');
+  esel.innerHTML = '';
+  if (!p || p.voices.length < 2) { box.hidden = true; saveVoice(); return; }
+  for (const v of p.voices) {
+    const o = document.createElement('option');
+    o.value = v.id; o.textContent = EMOTIONS[v.emotion] || v.emotion;
+    esel.appendChild(o);
+  }
+  box.hidden = false;
+  esel.value = preferVoice || (p.voices.find((v) => v.emotion === 'neutral') || p.voices[0]).id;
+  saveVoice();
+}
+
+function currentVoice() {
+  const m = ttsModel();
+  if (!m) return '';
+  if (m.openVoice) return $('ttsVoiceFree').value.trim();
+  const p = currentPerson();
+  if (!p) return '';
+  return p.voices.length > 1 ? $('ttsEmotion').value : p.voices[0].id;
+}
+function saveVoice() { const m = ttsModel(); if (m) store('testeur-ia-tts-voice:' + m.id, currentVoice()); }
+
 $('ttsModel').addEventListener('change', () => onTtsModel());
-$('ttsVoice').addEventListener('change', () => { const m = ttsModel(); if (m) store('testeur-ia-tts-voice:' + m.id, $('ttsVoice').value); });
+$('ttsPerson').addEventListener('change', () => onPerson());
+$('ttsEmotion').addEventListener('change', saveVoice);
 $('ttsVoiceFree').addEventListener('change', () => { const m = ttsModel(); if (m) store('testeur-ia-tts-voice:' + m.id, $('ttsVoiceFree').value.trim()); });
 $('ttsSpeed').addEventListener('input', () => {
   $('ttsSpeedVal').textContent = String($('ttsSpeed').value).replace('.', ',');
@@ -654,7 +724,7 @@ async function speakChunk(m, input, signal) {
     model: m.id,
     input,
     format: m.format,
-    voice: m.openVoice ? $('ttsVoiceFree').value.trim() : $('ttsVoice').value,
+    voice: currentVoice(),
     speed: m.speed ? Number($('ttsSpeed').value) : undefined,
     instructions: m.instructions ? $('ttsInstr').value.trim() : undefined,
   });
@@ -691,9 +761,10 @@ function playBlob(blob, onStart, me) {
   });
 }
 
-async function readAloud() {
+// preview = nom de la personne : lecture d'un court extrait, sans téléchargement
+async function readAloud(preview = null) {
   const m = ttsModel();
-  const text = $('ttsText').value.trim();
+  const text = preview != null ? previewSentence(preview) : $('ttsText').value.trim();
   if (!m) return ttsStatus('Aucun modèle de voix disponible', true);
   if (!text) return ttsStatus('Colle d\'abord un texte', true);
 
@@ -713,7 +784,7 @@ async function readAloud() {
   const blobs = [];
   const pending = [];
   const get = (i) => (pending[i] ??= speakChunk(m, chunks[i], me.ctrl.signal));
-  ttsStatus('Préparation de la voix…');
+  ttsStatus(preview != null ? 'Préparation de l\'extrait…' : 'Préparation de la voix…');
 
   try {
     for (let i = 0; i < chunks.length; i++) {
@@ -723,12 +794,13 @@ async function readAloud() {
       if (me.stopped) break;
       await playBlob(blobs[i], () => {
         if (first == null) first = performance.now() - t0;
-        ttsStatus(`Lecture ${i + 1}/${chunks.length} · premier son en ${fmtSec(first)}`);
+        ttsStatus(preview != null ? `Extrait · premier son en ${fmtSec(first)}` : `Lecture ${i + 1}/${chunks.length} · premier son en ${fmtSec(first)}`);
       }, me);
       if (me.stopped) break;
       if (i + 1 < chunks.length && !blobs[i + 1]) ttsStatus(`Lecture ${i + 2}/${chunks.length} · préparation…`);
     }
-    if (!me.stopped) {
+    if (!me.stopped && preview != null) ttsStatus(`Extrait terminé · premier son en ${fmtSec(first ?? 0)}`);
+    else if (!me.stopped) {
       lastAudio = { blobs, format: m.format, model: m.id };
       $('ttsDownload').disabled = false;
       ttsStatus(`Terminé · premier son en ${fmtSec(first ?? 0)} · ${chunks.length} morceau${chunks.length > 1 ? 'x' : ''}`);
@@ -736,9 +808,11 @@ async function readAloud() {
   } catch (e) {
     if (e.name !== 'AbortError' && !me.stopped) ttsStatus(e.message, true);
   } finally {
-    if (tts === me) tts = null;
-    $('ttsPlay').textContent = 'Lire';
-    $('ttsPlay').classList.add('primary');
+    if (tts === me) {
+      tts = null;
+      $('ttsPlay').textContent = 'Lire';
+      $('ttsPlay').classList.add('primary');
+    }
   }
 }
 
@@ -751,6 +825,18 @@ function stopReading() {
   ttsStatus('Arrêté');
 }
 $('ttsPlay').addEventListener('click', () => (tts ? stopReading() : readAloud()));
+
+function previewSentence(name) {
+  return /^[\p{L}][\p{L}' -]{0,20}$/u.test(name)
+    ? `Bonjour, je m'appelle ${name}. Voici à quoi ressemble ma voix quand je lis un texte.`
+    : 'Bonjour, voici à quoi ressemble ma voix quand je lis un texte.';
+}
+$('ttsPreview').addEventListener('click', () => {
+  if (tts) stopReading();
+  const m = ttsModel();
+  const name = m?.openVoice ? $('ttsVoiceFree').value.trim() : currentPerson()?.name || '';
+  readAloud(name);
+});
 
 // Assemble les morceaux WAV en un seul fichier (en-têtes recalculés)
 function mergeWav(buffers) {
