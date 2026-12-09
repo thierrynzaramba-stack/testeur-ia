@@ -595,6 +595,11 @@ function onTtsModel(restore = false) {
   const savedVoice = load('testeur-ia-tts-voice:' + m.id);
   if (m.openVoice) $('ttsVoiceFree').value = savedVoice || '';
   else if (savedVoice && m.voices.includes(savedVoice)) vsel.value = savedVoice;
+  else {
+    // par défaut, une voix française si le modèle en propose une
+    const fr = m.voices.find((v) => /^fr([_-]|$)|french|fran[cç]ais/i.test(v));
+    if (fr) vsel.value = fr;
+  }
 
   $('ttsSpeedBox').hidden = !m.speed;
   if (m.speed) {
