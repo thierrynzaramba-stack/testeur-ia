@@ -97,6 +97,30 @@
     .sheet { max-width: none; max-height: none; height: 100%; border-radius: 0; border: 0; }
   }
 
+  /* Onglets Chat / Lecture */
+  .tabs { display: flex; gap: 4px; margin-right: 4px; }
+  .tabs button { padding: 5px 12px; border-radius: 999px; background: none; color: var(--muted); }
+  .tabs button.on { background: var(--user); color: var(--text); border-color: var(--user); }
+  #chatBar { display: contents; }
+  body.mode-read #chatBar, body.mode-read main, body.mode-read #chatFooter { display: none; }
+  body:not(.mode-read) #readView { display: none; }
+  #readView { flex: 1; overflow-y: auto; padding: 18px 14px; }
+  .read { display: flex; flex-direction: column; gap: 10px; }
+  .read .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .read label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .read select, .read input[type=text] { width: 100%; }
+  select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  #ttsSpeedBox { grid-column: 1 / -1; }
+  #ttsSpeedBox div { display: flex; align-items: center; gap: 10px; color: var(--text); }
+  #ttsSpeed { flex: 1; accent-color: var(--accent); }
+  #ttsInstr { min-height: 44px; resize: vertical; }
+  #ttsText { min-height: 38vh; resize: vertical; line-height: 1.5; }
+  .read .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #ttsStatus { font-size: 13px; color: var(--muted); }
+  #ttsStatus.err { color: var(--err); }
+  .read .count { font-size: 12px; color: var(--muted); text-align: right; margin-top: -6px; }
+  @media (max-width: 600px) { .read .grid { grid-template-columns: 1fr; } }
+
   #pwdBox { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 20; }
   #pwdBox > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; width: 100%; max-width: 340px; }
   #pwdBox input { width: 100%; margin: 10px 0; }
@@ -105,21 +129,49 @@
 <body>
 <header>
   <h1>Testeur IA</h1>
-  <button id="modelBtn" type="button" aria-haspopup="dialog">
-    <span id="modelName">Chargement des modèles…</span><span aria-hidden="true">▾</span>
-  </button>
-  <button id="newChat" type="button" title="Effacer la conversation">Nouvelle conversation</button>
-  <details class="sys">
-    <summary>Consigne système (facultatif)</summary>
-    <textarea id="system" placeholder="Ex. : Tu es un assistant direct, réponds en français."></textarea>
-  </details>
+  <nav class="tabs" aria-label="Mode">
+    <button type="button" data-view="chat" class="on">Chat</button>
+    <button type="button" data-view="read">Lecture</button>
+  </nav>
+  <div id="chatBar">
+    <button id="modelBtn" type="button" aria-haspopup="dialog">
+      <span id="modelName">Chargement des modèles…</span><span aria-hidden="true">▾</span>
+    </button>
+    <button id="newChat" type="button" title="Effacer la conversation">Nouvelle conversation</button>
+    <details class="sys">
+      <summary>Consigne système (facultatif)</summary>
+      <textarea id="system" placeholder="Ex. : Tu es un assistant direct, réponds en français."></textarea>
+    </details>
+  </div>
 </header>
+
+<section id="readView"><div class="wrap read">
+  <div class="grid">
+    <label>Modèle de voix<select id="ttsModel"><option>Chargement…</option></select></label>
+    <label>Voix
+      <select id="ttsVoice"></select>
+      <input id="ttsVoiceFree" type="text" placeholder="Nom de voix (facultatif)" autocomplete="off" hidden>
+    </label>
+    <label id="ttsSpeedBox" hidden>Vitesse
+      <div><input id="ttsSpeed" type="range" step="0.05" value="1"><span id="ttsSpeedVal">1</span></div>
+    </label>
+  </div>
+  <textarea id="ttsInstr" placeholder="Consigne de ton (facultatif) : ex. « voix calme et chaleureuse »" hidden></textarea>
+  <textarea id="ttsText" placeholder="Colle ici le texte à lire…"></textarea>
+  <div class="count" id="ttsCount"></div>
+  <div class="actions">
+    <button id="ttsPlay" class="primary" type="button">Lire</button>
+    <button id="ttsDownload" type="button" disabled>Télécharger</button>
+    <span id="ttsStatus" aria-live="polite"></span>
+  </div>
+  <audio id="ttsPlayer" preload="auto"></audio>
+</div></section>
 
 <main id="scroller"><div class="wrap" id="chat">
   <p class="empty" id="empty">Pose une question. La conversation disparaît si tu rafraîchis la page.</p>
 </div></main>
 
-<footer>
+<footer id="chatFooter">
   <form id="form">
     <textarea id="input" rows="1" placeholder="Ta question…" title="Entrée pour envoyer, Maj+Entrée pour aller à la ligne"></textarea>
     <button id="send" class="primary" type="submit">Envoyer</button>
@@ -482,8 +534,268 @@ $('newChat').addEventListener('click', () => {
   $('input').focus();
 });
 
+// ---------- Onglets ----------
+function setView(v) {
+  document.body.classList.toggle('mode-read', v === 'read');
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+  store('testeur-ia-view', v);
+  if (v === 'read') { loadVoices(); $('ttsText').focus(); } else $('input').focus();
+}
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+
+// ---------- Lecture (synthèse vocale) ----------
+// Le texte n'est jamais enregistré ; seuls le modèle, la voix et la vitesse le sont.
+let TTS = [];
+let ttsLoaded = false;
+let tts = null; // lecture en cours : { ctrl, stopped }
+let lastAudio = null; // { blobs, format } pour le téléchargement
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+const fmtSec = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
+
+function ttsStatus(text, err = false) { $('ttsStatus').textContent = text; $('ttsStatus').classList.toggle('err', err); }
+
+async function loadVoices() {
+  if (ttsLoaded) return;
+  ttsLoaded = true;
+  let error = '';
+  try {
+    const j = await fetch('/api/voices').then((r) => r.json());
+    TTS = j.models || [];
+    error = j.error || '';
+  } catch { error = 'Liste des voix indisponible'; }
+  const sel = $('ttsModel');
+  sel.innerHTML = '';
+  for (const m of TTS) {
+    const o = document.createElement('option');
+    o.value = m.id; o.textContent = m.name;
+    sel.appendChild(o);
+  }
+  const last = load('testeur-ia-tts-model');
+  const pick = TTS.find((m) => m.id === last) || TTS.find((m) => /voxtral/i.test(m.id)) || TTS[0];
+  if (pick) sel.value = pick.id;
+  onTtsModel(true);
+  if (error) ttsStatus(error, true);
+}
+
+function ttsModel() { return TTS.find((m) => m.id === $('ttsModel').value); }
+
+function onTtsModel(restore = false) {
+  const m = ttsModel();
+  if (!m) return;
+  store('testeur-ia-tts-model', m.id);
+  const vsel = $('ttsVoice');
+  vsel.innerHTML = '';
+  vsel.hidden = m.openVoice;
+  $('ttsVoiceFree').hidden = !m.openVoice;
+  for (const v of m.voices) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    vsel.appendChild(o);
+  }
+  const savedVoice = load('testeur-ia-tts-voice:' + m.id);
+  if (m.openVoice) $('ttsVoiceFree').value = savedVoice || '';
+  else if (savedVoice && m.voices.includes(savedVoice)) vsel.value = savedVoice;
+
+  $('ttsSpeedBox').hidden = !m.speed;
+  if (m.speed) {
+    const s = $('ttsSpeed');
+    s.min = m.speed.min; s.max = m.speed.max;
+    const saved = Number(load('testeur-ia-tts-speed'));
+    s.value = restore && saved >= m.speed.min && saved <= m.speed.max ? saved : 1;
+    $('ttsSpeedVal').textContent = String(s.value).replace('.', ',');
+  }
+  $('ttsInstr').hidden = !m.instructions;
+}
+$('ttsModel').addEventListener('change', () => onTtsModel());
+$('ttsVoice').addEventListener('change', () => { const m = ttsModel(); if (m) store('testeur-ia-tts-voice:' + m.id, $('ttsVoice').value); });
+$('ttsVoiceFree').addEventListener('change', () => { const m = ttsModel(); if (m) store('testeur-ia-tts-voice:' + m.id, $('ttsVoiceFree').value.trim()); });
+$('ttsSpeed').addEventListener('input', () => {
+  $('ttsSpeedVal').textContent = String($('ttsSpeed').value).replace('.', ',');
+  store('testeur-ia-tts-speed', $('ttsSpeed').value);
+});
+$('ttsText').addEventListener('input', () => {
+  const n = $('ttsText').value.trim().length;
+  $('ttsCount').textContent = n ? `${n.toLocaleString('fr-FR')} caractères` : '';
+});
+
+// Découpe : un premier morceau court pour que la voix démarre vite, puis des morceaux plus longs.
+function splitText(text) {
+  const sentences = text.replace(/\r/g, '').split(/(?<=[.!?…»:;])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  const pieces = [];
+  for (const s of sentences) {
+    if (s.length <= 900) { pieces.push(s); continue; }
+    let rest = s;
+    while (rest.length > 900) {
+      let cut = rest.lastIndexOf(' ', 900);
+      if (cut < 300) cut = 900;
+      pieces.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) pieces.push(rest);
+  }
+  const chunks = [];
+  let cur = '';
+  for (const p of pieces) {
+    const limit = chunks.length === 0 ? 180 : 900;
+    if (cur && (cur + ' ' + p).length > limit) { chunks.push(cur); cur = p; }
+    else cur = cur ? cur + ' ' + p : p;
+  }
+  if (cur) chunks.push(cur);
+  return chunks;
+}
+
+async function speakChunk(m, input, signal) {
+  const body = JSON.stringify({
+    model: m.id,
+    input,
+    format: m.format,
+    voice: m.openVoice ? $('ttsVoiceFree').value.trim() : $('ttsVoice').value,
+    speed: m.speed ? Number($('ttsSpeed').value) : undefined,
+    instructions: m.instructions ? $('ttsInstr').value.trim() : undefined,
+  });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await fetch('/api/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Access-Password': load('testeur-ia-pwd') || '' },
+      body, signal,
+    });
+    if (r.status === 401 && attempt < 2) { await askPassword(); continue; }
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || `Erreur ${r.status}`);
+    }
+    return r.blob();
+  }
+}
+
+function playBlob(blob, onStart, me) {
+  const a = $('ttsPlayer');
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const done = (err) => {
+      a.onended = a.onerror = a.onplaying = null;
+      URL.revokeObjectURL(url);
+      err ? reject(err) : resolve();
+    };
+    a.onplaying = () => { a.onplaying = null; onStart?.(); };
+    a.onended = () => done();
+    a.onerror = () => done(new Error('Le navigateur ne sait pas lire cet audio'));
+    me.endCurrent = () => done();
+    a.src = url;
+    a.play().catch((e) => done(e.name === 'NotAllowedError' ? new Error('Lecture bloquée par le navigateur : reclique sur Lire') : e));
+  });
+}
+
+async function readAloud() {
+  const m = ttsModel();
+  const text = $('ttsText').value.trim();
+  if (!m) return ttsStatus('Aucun modèle de voix disponible', true);
+  if (!text) return ttsStatus('Colle d\'abord un texte', true);
+
+  // Débloque l'audio dans le geste de l'utilisateur (nécessaire sur iPhone)
+  const a = $('ttsPlayer');
+  a.src = SILENT; a.play().catch(() => {});
+
+  const chunks = splitText(text);
+  tts = { ctrl: new AbortController(), stopped: false };
+  const me = tts;
+  lastAudio = null;
+  $('ttsDownload').disabled = true;
+  $('ttsPlay').textContent = 'Stop';
+  $('ttsPlay').classList.remove('primary');
+  const t0 = performance.now();
+  let first = null;
+  const blobs = [];
+  const pending = [];
+  const get = (i) => (pending[i] ??= speakChunk(m, chunks[i], me.ctrl.signal));
+  ttsStatus('Préparation de la voix…');
+
+  try {
+    for (let i = 0; i < chunks.length; i++) {
+      get(i);
+      if (i + 1 < chunks.length) get(i + 1); // on prépare le morceau suivant pendant la lecture
+      blobs[i] = await pending[i];
+      if (me.stopped) break;
+      await playBlob(blobs[i], () => {
+        if (first == null) first = performance.now() - t0;
+        ttsStatus(`Lecture ${i + 1}/${chunks.length} · premier son en ${fmtSec(first)}`);
+      }, me);
+      if (me.stopped) break;
+      if (i + 1 < chunks.length && !blobs[i + 1]) ttsStatus(`Lecture ${i + 2}/${chunks.length} · préparation…`);
+    }
+    if (!me.stopped) {
+      lastAudio = { blobs, format: m.format, model: m.id };
+      $('ttsDownload').disabled = false;
+      ttsStatus(`Terminé · premier son en ${fmtSec(first ?? 0)} · ${chunks.length} morceau${chunks.length > 1 ? 'x' : ''}`);
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError' && !me.stopped) ttsStatus(e.message, true);
+  } finally {
+    if (tts === me) tts = null;
+    $('ttsPlay').textContent = 'Lire';
+    $('ttsPlay').classList.add('primary');
+  }
+}
+
+function stopReading() {
+  if (!tts) return;
+  tts.stopped = true;
+  tts.ctrl.abort();
+  $('ttsPlayer').pause();
+  tts.endCurrent?.();
+  ttsStatus('Arrêté');
+}
+$('ttsPlay').addEventListener('click', () => (tts ? stopReading() : readAloud()));
+
+// Assemble les morceaux WAV en un seul fichier (en-têtes recalculés)
+function mergeWav(buffers) {
+  const parse = (buf) => {
+    const dv = new DataView(buf);
+    let off = 12, fmt = null;
+    while (off + 8 <= buf.byteLength) {
+      const id = String.fromCharCode(...new Uint8Array(buf, off, 4));
+      let size = dv.getUint32(off + 4, true);
+      const start = off + 8;
+      if (id === 'fmt ') fmt = new Uint8Array(buf.slice(start, start + size));
+      if (id === 'data') {
+        if (!size || size === 0xffffffff || start + size > buf.byteLength) size = buf.byteLength - start;
+        return { fmt, data: new Uint8Array(buf.slice(start, start + size)) };
+      }
+      off = start + size + (size % 2);
+    }
+    return { fmt, data: null };
+  };
+  const parts = buffers.map(parse);
+  if (parts.some((p) => !p.data) || !parts[0].fmt) return null;
+  const fmt = parts[0].fmt;
+  const total = parts.reduce((n, p) => n + p.data.length, 0);
+  const head = new ArrayBuffer(20 + fmt.length + 8);
+  const dv = new DataView(head);
+  const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); dv.setUint32(4, 4 + 8 + fmt.length + 8 + total, true); w(8, 'WAVE');
+  w(12, 'fmt '); dv.setUint32(16, fmt.length, true);
+  new Uint8Array(head, 20, fmt.length).set(fmt);
+  w(20 + fmt.length, 'data'); dv.setUint32(24 + fmt.length, total, true);
+  return new Blob([head, ...parts.map((p) => p.data)], { type: 'audio/wav' });
+}
+
+$('ttsDownload').addEventListener('click', async () => {
+  if (!lastAudio) return;
+  let blob;
+  if (lastAudio.format === 'wav') {
+    blob = lastAudio.blobs.length === 1 ? lastAudio.blobs[0]
+      : mergeWav(await Promise.all(lastAudio.blobs.map((b) => b.arrayBuffer())));
+    if (!blob) return ttsStatus('Assemblage du fichier impossible', true);
+  } else blob = new Blob(lastAudio.blobs, { type: 'audio/mpeg' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `lecture-${lastAudio.model.split('/').pop()}.${lastAudio.format}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+});
+
 loadModels();
-$('input').focus();
+setView(load('testeur-ia-view') === 'read' ? 'read' : 'chat');
 </script>
 </body>
 </html>
