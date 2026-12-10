@@ -46,7 +46,8 @@ export default async function handler(req, res) {
         'HTTP-Referer': `https://${req.headers.host || 'localhost'}`,
         'X-Title': 'Testeur IA',
       },
-      body: JSON.stringify({ model, messages, stream: true }),
+      // zdr : n'utiliser que des fournisseurs qui ne conservent pas les données
+      body: JSON.stringify({ model, messages, stream: true, ...(body.zdr === true ? { provider: { zdr: true } } : {}) }),
       signal: controller.signal,
     });
   } catch (e) {

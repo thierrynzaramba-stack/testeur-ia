@@ -1,4 +1,6 @@
 // Liste des modèles de lecture (synthèse vocale) d'OpenRouter, avec leurs voix.
+// zdr = au moins un fournisseur qui ne conserve pas les données.
+import { zdrModelIds } from '../lib/zdr.js';
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
@@ -11,7 +13,7 @@ function speechParams(ep) {
   };
 }
 
-export function buildVoices(list) {
+export function buildVoices(list, zdrIds = null) {
   const out = [];
   for (const m of list) {
     if (!m || typeof m.id !== 'string') continue;
@@ -48,6 +50,7 @@ export function buildVoices(list) {
       speed: smin != null && smax != null && smin < smax ? { min: smin, max: smax } : null,
       instructions,
       langs: [...langs],
+      zdr: zdrIds ? zdrIds.has(m.id) : null,
     });
   }
   out.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
@@ -58,12 +61,13 @@ export default async function handler(req, res) {
   const url = 'https://openrouter.ai/api/v1/audio/speech/models';
   const key = process.env.OPENROUTER_API_KEY;
   try {
+    const zdrPromise = zdrModelIds(key);
     let r = key ? await fetch(url, { headers: { Authorization: `Bearer ${key}` } }) : null;
     if (!r || !r.ok) r = await fetch(url);
     if (!r.ok) throw new Error(`OpenRouter a répondu ${r.status}`);
     const json = await r.json();
     res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=86400');
-    res.status(200).json({ models: buildVoices(json.data || []) });
+    res.status(200).json({ models: buildVoices(json.data || [], await zdrPromise) });
   } catch (e) {
     res.status(502).json({ error: `Liste des voix indisponible : ${e.message}`, models: [] });
   }

@@ -33,6 +33,9 @@ export default async function handler(req, res) {
     payload.instructions = body.instructions.trim().slice(0, 1000);
   }
 
+  // zdr : n'utiliser que des fournisseurs qui ne conservent pas les données
+  if (body.zdr === true) payload.provider = { zdr: true };
+
   const controller = new AbortController();
   res.on('close', () => { if (!res.writableFinished) controller.abort(); });
 

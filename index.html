@@ -269,7 +269,7 @@ function openPicker() {
 }
 function closePicker() { $('picker').hidden = true; }
 
-function rowEl(m, isArchived, inPeuBride = false) {
+function rowEl(m, isArchived, opts = {}) {
   const row = document.createElement('div');
   row.className = 'row' + (m.id === current ? ' active' : '');
   row.dataset.id = m.id;
@@ -278,7 +278,8 @@ function rowEl(m, isArchived, inPeuBride = false) {
   pick.type = 'button'; pick.className = 'pick'; pick.dataset.act = 'pick';
   const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name;
   if (m.free) { const t = document.createElement('span'); t.className = 'tag free'; t.textContent = 'gratuit'; nm.appendChild(t); }
-  if (m.peuBride && !inPeuBride) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'peu bridé'; nm.appendChild(t); }
+  if (opts.showZdr && m.zdr) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = '🔒'; t.title = 'Ne conserve pas tes données'; nm.appendChild(t); }
+  if (m.peuBride && !opts.inPeuBride) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'peu bridé'; nm.appendChild(t); }
   const sub = document.createElement('span'); sub.className = 'sub';
   sub.textContent = m.free || m.pin == null || m.pout == null ? m.id : `${m.id} · ${price(m.pin)} $ / ${price(m.pout)} $ par M`;
   pick.append(nm, sub);
@@ -300,13 +301,13 @@ function rowEl(m, isArchived, inPeuBride = false) {
   return row;
 }
 
-function section(frag, title, items, inPeuBride = false) {
+function section(frag, title, items, opts = {}) {
   if (!items.length) return;
   const h = document.createElement('div');
   h.className = 'sec';
   h.textContent = `${title} (${items.length})`;
   frag.appendChild(h);
-  for (const m of items) frag.appendChild(rowEl(m, false, inPeuBride));
+  for (const m of items) frag.appendChild(rowEl(m, false, opts));
 }
 
 function renderList() {
@@ -316,24 +317,32 @@ function renderList() {
   // un modèle saisi à la main et mis en favori reste visible même s'il n'est pas dans la liste
   for (const id of favs) if (!byId.has(id) && (!q || norm(id).includes(q))) list.push({ id, name: id });
 
-  const A = [], F = [], P = [], T = [];
+  // Deux groupes : sans conservation des données (🔒) / avec conservation possible
+  const hasZdr = MODELS.some((m) => m.zdr != null);
+  const A = [], F = [], Z = [], N = [];
   for (const m of list) {
     if (archived.has(m.id)) A.push(m);
     else if (favs.has(m.id)) F.push(m);
-    else if (m.peuBride) P.push(m);
-    else T.push(m);
+    else if (hasZdr ? m.zdr === true : m.peuBride) Z.push(m);
+    else N.push(m);
   }
+  const peuBrideFirst = (a, b) => (b.peuBride === true) - (a.peuBride === true);
   const frag = document.createDocumentFragment();
-  section(frag, '★ Favoris', F);
-  section(frag, 'Réputés peu bridés', P, true);
-  section(frag, 'Tous les modèles', T);
+  section(frag, '★ Favoris', F, { showZdr: true });
+  if (hasZdr) {
+    section(frag, '🔒 Ne conservent pas tes données', Z.sort(peuBrideFirst));
+    section(frag, 'Peuvent conserver tes données', N.sort(peuBrideFirst));
+  } else {
+    section(frag, 'Réputés peu bridés', Z, { inPeuBride: true });
+    section(frag, 'Tous les modèles', N);
+  }
   if (A.length) {
     const open = showArchived || !!q;
     const h = document.createElement('button');
     h.type = 'button'; h.className = 'sec'; h.dataset.act = 'toggleArch';
     h.textContent = `${open ? '▾' : '▸'} Archivés (${A.length})`;
     frag.appendChild(h);
-    if (open) for (const m of A) frag.appendChild(rowEl(m, true));
+    if (open) for (const m of A) frag.appendChild(rowEl(m, true, { showZdr: true }));
   }
   if (!frag.childNodes.length) {
     const p = document.createElement('p');
@@ -452,7 +461,7 @@ async function send(question) {
       r = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Access-Password': load('testeur-ia-pwd') || '' },
-        body: JSON.stringify({ model, messages }),
+        body: JSON.stringify({ model, messages, zdr: byId.get(model)?.zdr === true }),
         signal: controller.signal,
       });
       if (r.status !== 401 || attempt === 2) break;
@@ -513,7 +522,7 @@ async function send(question) {
   if (text) {
     history.push({ role: 'assistant', content: text });
     const secs = ((performance.now() - t0) / 1000).toFixed(1).replace('.', ',');
-    out.meta.textContent = `${used} · ${secs} s${stopped ? ' · interrompu' : ''}`;
+    out.meta.textContent = `${used}${byId.get(model)?.zdr ? ' · 🔒' : ''} · ${secs} s${stopped ? ' · interrompu' : ''}`;
   } else if (stopped) {
     history.pop();
     out.bubble.textContent = '(arrêté avant la réponse)';
@@ -574,13 +583,22 @@ async function loadVoices() {
   } catch { error = 'Liste des voix indisponible'; }
   const sel = $('ttsModel');
   sel.innerHTML = '';
-  for (const m of TTS) {
-    const o = document.createElement('option');
-    o.value = m.id; o.textContent = m.name;
-    sel.appendChild(o);
+  const hasZdr = TTS.some((m) => m.zdr != null);
+  const groups = hasZdr
+    ? [['🔒 Ne conservent pas tes données', TTS.filter((m) => m.zdr === true)], ['Peuvent conserver tes données', TTS.filter((m) => m.zdr !== true)]]
+    : [[null, TTS]];
+  for (const [label, items] of groups) {
+    if (!items.length) continue;
+    const parent = label ? document.createElement('optgroup') : sel;
+    if (label) { parent.label = label; sel.appendChild(parent); }
+    for (const m of items) {
+      const o = document.createElement('option');
+      o.value = m.id; o.textContent = m.name;
+      parent.appendChild(o);
+    }
   }
   const last = load('testeur-ia-tts-model');
-  const pick = TTS.find((m) => m.id === last) || TTS.find((m) => /voxtral/i.test(m.id)) || TTS[0];
+  const pick = TTS.find((m) => m.id === last) || TTS.find((m) => /voxtral/i.test(m.id) && m.zdr !== false) || TTS[0];
   if (pick) sel.value = pick.id;
   onTtsModel(true);
   if (error) ttsStatus(error, true);
@@ -727,6 +745,7 @@ async function speakChunk(m, input, signal) {
     voice: currentVoice(),
     speed: m.speed ? Number($('ttsSpeed').value) : undefined,
     instructions: m.instructions ? $('ttsInstr').value.trim() : undefined,
+    zdr: m.zdr === true,
   });
   for (let attempt = 0; attempt < 3; attempt++) {
     const r = await fetch('/api/speech', {

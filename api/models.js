@@ -1,6 +1,8 @@
 // Liste de tous les modèles utilisables avec la clé (OpenRouter applique
 // les réglages de confidentialité du compte quand la clé est fournie).
 // Les familles ci-dessous sont seulement marquées « réputées peu bridées ».
+// zdr = au moins un fournisseur qui ne conserve pas les données.
+import { zdrModelIds } from '../lib/zdr.js';
 
 const FAMILIES = [
   { label: 'Venice Uncensored', test: (id) => id.startsWith('venice/') || id.startsWith('cognitivecomputations/dolphin') },
@@ -19,7 +21,7 @@ const perMillion = (v) => {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e6 * 100) / 100 : null;
 };
 
-export function buildList(list) {
+export function buildList(list, zdrIds = null) {
   const out = [];
   const seen = new Set();
   for (const m of list) {
@@ -38,6 +40,7 @@ export function buildList(list) {
       pin,
       pout,
       peuBride: FAMILIES.some((f) => f.test(m.id)),
+      zdr: zdrIds ? zdrIds.has(m.id) : null,
       created: m.created || 0,
     });
   }
@@ -49,12 +52,13 @@ export default async function handler(req, res) {
   const url = 'https://openrouter.ai/api/v1/models';
   const key = process.env.OPENROUTER_API_KEY;
   try {
+    const zdrPromise = zdrModelIds(key);
     let r = key ? await fetch(url, { headers: { Authorization: `Bearer ${key}` } }) : null;
     if (!r || !r.ok) r = await fetch(url); // repli : liste publique
     if (!r.ok) throw new Error(`OpenRouter a répondu ${r.status}`);
     const json = await r.json();
     res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=86400');
-    res.status(200).json({ models: buildList(json.data || []) });
+    res.status(200).json({ models: buildList(json.data || [], await zdrPromise) });
   } catch (e) {
     res.status(502).json({ error: `Liste des modèles indisponible : ${e.message}`, models: [] });
   }
