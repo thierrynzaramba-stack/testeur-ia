@@ -102,7 +102,53 @@
   .tabs button { padding: 5px 12px; border-radius: 999px; background: none; color: var(--muted); }
   .tabs button.on { background: var(--user); color: var(--text); border-color: var(--user); }
   #chatBar { display: contents; }
-  body.mode-read #chatBar, body.mode-read main, body.mode-read #chatFooter { display: none; }
+  body.mode-read #chatBar, body.mode-read main, body.mode-read #chatFooter,
+  body.mode-biz #chatBar, body.mode-biz main, body.mode-biz #chatFooter { display: none; }
+  body:not(.mode-biz) #bizView { display: none; }
+  #bizView { flex: 1; overflow-y: auto; padding: 18px 14px 40px; }
+  .biz { display: flex; flex-direction: column; gap: 12px; }
+  .biz details summary { font-size: 13px; }
+  #bizModelsSummary { color: var(--text); }
+  #bizModels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 6px; }
+  .biz-slot { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .biz-slot select { width: 100%; }
+  #bizIdea { min-height: 120px; resize: vertical; }
+  .biz .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #bizStatus { font-size: 13px; color: var(--muted); }
+  #bizStatus.err { color: var(--err); }
+  #bizCost { font-size: 13px; color: var(--text); margin-left: auto; }
+  .biz-step { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
+  .biz-step-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+  .biz-step-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .biz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.run { color: var(--accent); border-color: var(--accent); }
+  .chip.ok { color: #7ddc9a; border-color: #2f5a3d; }
+  .chip.ko { color: var(--err); border-color: #6a2f2f; cursor: help; }
+  #bizSteps { display: flex; flex-direction: column; gap: 8px; }
+  #bizResults h3 { font-size: 15px; margin: 22px 0 8px; }
+  .biz-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .biz-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 6px; border-bottom: 1px solid var(--line); }
+  .biz-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .biz-table td.type { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .biz-table .titre { font-weight: 600; }
+  .biz-table .detail { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .biz-table td.notes { white-space: nowrap; font-size: 12px; color: var(--muted); }
+  .biz-table td.notes .n { display: inline-block; min-width: 16px; margin-right: 3px; text-align: center; cursor: help; }
+  .desaccord { display: block; font-size: 11px; color: #f5c451; }
+  .score { display: inline-block; min-width: 38px; text-align: center; font-weight: 700; border-radius: 6px; padding: 2px 6px; background: var(--bg); border: 1px solid var(--line); }
+  .score.bad { color: #ff8a8a; border-color: #6a2f2f; }
+  .score.good { color: #7ddc9a; border-color: #2f5a3d; }
+  .score.mid { color: #f5c451; border-color: #5a4a22; }
+  .score.low { color: var(--muted); }
+  .biz-next { margin-top: 6px; }
+  .biz-sol { margin-left: 12px; padding-left: 12px; border-left: 3px solid var(--accent); }
+  .biz-legend { font-size: 12px; color: var(--muted); }
+  a.link { color: var(--accent); font-size: 13px; }
+  @media (max-width: 600px) {
+    #bizModels { grid-template-columns: 1fr; }
+    .biz-table td.type, .biz-table th:nth-child(2) { display: none; }
+  }
   body:not(.mode-read) #readView { display: none; }
   #readView { flex: 1; overflow-y: auto; padding: 18px 14px; }
   .read { display: flex; flex-direction: column; gap: 10px; }
@@ -135,6 +181,7 @@
   <nav class="tabs" aria-label="Mode">
     <button type="button" data-view="chat" class="on">Chat</button>
     <button type="button" data-view="read">Lecture</button>
+    <button type="button" data-view="biz">Business</button>
   </nav>
   <div id="chatBar">
     <button id="modelBtn" type="button" aria-haspopup="dialog">
@@ -174,6 +221,23 @@
     <span id="ttsStatus" aria-live="polite"></span>
   </div>
   <audio id="ttsPlayer" preload="auto"></audio>
+</div></section>
+
+<section id="bizView"><div class="wrap biz">
+  <details>
+    <summary>Les 6 modèles (avec recherche sur internet) : <span id="bizModelsSummary">chargement…</span></summary>
+    <div id="bizModels"></div>
+    <button id="bizReset" type="button">Revenir aux 6 modèles conseillés</button>
+  </details>
+  <textarea id="bizIdea" placeholder="Décris ton idée business : le produit ou le service, pour qui, comment tu gagnes de l'argent, où…"></textarea>
+  <div class="actions">
+    <button id="bizRun" class="primary" type="button">Analyser l'idée</button>
+    <button id="bizExport" type="button" disabled>Télécharger le rapport</button>
+    <span id="bizCost"></span>
+  </div>
+  <div id="bizStatus" aria-live="polite"></div>
+  <div id="bizSteps"></div>
+  <div id="bizResults"></div>
 </div></section>
 
 <main id="scroller"><div class="wrap" id="chat">
@@ -243,6 +307,7 @@ async function loadModels() {
     error = j.error || '';
   } catch { error = 'Liste des modèles indisponible'; }
   for (const m of MODELS) byId.set(m.id, m);
+  document.dispatchEvent(new Event('models-loaded'));
   if (!current) current = (MODELS.find((m) => m.peuBride) || MODELS[0] || {}).id || '';
   updateModelButton();
   if (error) showError(error + ' — tu peux saisir un ID à la main dans le sélecteur.');
@@ -555,9 +620,12 @@ $('newChat').addEventListener('click', () => {
 // ---------- Onglets ----------
 function setView(v) {
   document.body.classList.toggle('mode-read', v === 'read');
+  document.body.classList.toggle('mode-biz', v === 'biz');
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   store('testeur-ia-view', v);
-  if (v === 'read') { loadVoices(); $('ttsText').focus(); } else $('input').focus();
+  if (v === 'read') { loadVoices(); $('ttsText').focus(); }
+  else if (v === 'biz') $('bizIdea').focus();
+  else $('input').focus();
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 
@@ -905,7 +973,8 @@ $('ttsDownload').addEventListener('click', async () => {
 });
 
 loadModels();
-setView(load('testeur-ia-view') === 'read' ? 'read' : 'chat');
+setView(['read', 'biz'].includes(load('testeur-ia-view')) ? load('testeur-ia-view') : 'chat');
 </script>
+<script src="/business.js"></script>
 </body>
 </html>

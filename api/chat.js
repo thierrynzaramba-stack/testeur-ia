@@ -36,20 +36,34 @@ export default async function handler(req, res) {
   const controller = new AbortController();
   res.on('close', () => { if (!res.writableFinished) controller.abort(); });
 
+  const payload = { model, messages, stream: true, usage: { include: true } };
+  // zdr : n'utiliser que des fournisseurs qui ne conservent pas les données
+  if (body.zdr === true) payload.provider = { zdr: true };
+  // web : le modèle peut chercher sur internet (outil de recherche d'OpenRouter)
+  const web = body.web === true;
+  if (web) payload.tools = [{ type: 'openrouter:web_search', parameters: { max_results: 5, max_uses: 4 } }];
+
+  const call = (p) => fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': `https://${req.headers.host || 'localhost'}`,
+      'X-Title': 'Testeur IA',
+    },
+    body: JSON.stringify(p),
+    signal: controller.signal,
+  });
+
   let upstream;
   try {
-    upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': `https://${req.headers.host || 'localhost'}`,
-        'X-Title': 'Testeur IA',
-      },
-      // zdr : n'utiliser que des fournisseurs qui ne conservent pas les données
-      body: JSON.stringify({ model, messages, stream: true, ...(body.zdr === true ? { provider: { zdr: true } } : {}) }),
-      signal: controller.signal,
-    });
+    upstream = await call(payload);
+    // Repli : si le modèle refuse l'outil de recherche, on passe par l'ancien module web
+    if (web && [400, 404, 422].includes(upstream.status)) {
+      await upstream.text().catch(() => '');
+      const { tools, ...rest } = payload;
+      upstream = await call({ ...rest, plugins: [{ id: 'web', max_results: 5 }] });
+    }
   } catch (e) {
     if (controller.signal.aborted) return res.end();
     return sendError(res, 502, `OpenRouter injoignable : ${e.message}`);

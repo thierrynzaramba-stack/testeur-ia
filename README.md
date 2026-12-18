@@ -10,6 +10,8 @@ Petit site pour tester les réponses de modèles d'IA via OpenRouter.
 
 - Onglet « Lecture » : synthèse vocale d'un texte collé (modèles et voix d'OpenRouter). Premier morceau court pour un démarrage rapide, morceaux suivants préparés pendant la lecture, temps avant le premier son affiché, téléchargement MP3/WAV. Le texte n'est jamais enregistré ; modèle, voix et vitesse sont mémorisés dans le navigateur.
 
+- Onglet « Business » : 6 modèles (un par laboratoire, avec recherche sur internet) analysent une idée en forces / faiblesses / risques ; le modèle 1 (« secrétaire ») fusionne les doublons ; chaque modèle note chaque point de 0 à 10 (problème : 10 = très grave ; force ou solution : 10 = excellente) ; moyennes ; puis recherche de solutions problème par problème, du plus grave au moins grave, avec la même mécanique. Coût affiché en direct, rapport téléchargeable en Markdown, rien n'est enregistré.
+
 ## Variables Vercel
 
 | Nom | Rôle |
@@ -20,7 +22,8 @@ Petit site pour tester les réponses de modèles d'IA via OpenRouter.
 ## Fichiers
 
 - `index.html` : la page
-- `api/chat.js` : relais vers OpenRouter (la clé ne quitte jamais le serveur)
+- `api/chat.js` : relais vers OpenRouter (la clé ne quitte jamais le serveur ; option recherche web)
+- `business.js` : logique de l'onglet Business (tout se passe dans le navigateur)
 - `api/models.js` : liste des modèles texte (mise en cache 10 min)
 - `api/voices.js` : modèles de lecture et leurs voix
 - `api/speech.js` : relais de synthèse vocale vers OpenRouter
