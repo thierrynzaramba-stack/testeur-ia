@@ -155,27 +155,39 @@
         return {
           run() { c.className = 'chip run'; c.textContent = short(model) + ' …'; },
           ok() { c.className = 'chip ok'; c.textContent = `✓ ${short(model)} · ${fmt((performance.now() - t0) / 1000, 0)} s`; },
+          retry() { c.className = 'chip run'; c.textContent = short(model) + ' … 2e essai'; },
           fail(msg) { c.className = 'chip ko'; c.textContent = `✗ ${short(model)}`; c.title = msg; },
         };
       },
       done(text) { box.append(el('div', 'biz-step-note', text)); },
+      errors(list) { box.append(el('div', 'biz-step-err', 'Échecs : ' + list.join(' · '))); },
     };
   }
 
   // Lance le même travail sur plusieurs modèles en parallèle ; garde les réussites
+  // En cas d'échec, chaque modèle a droit à un second essai.
   async function onAll(models, step, work) {
     const chips = models.map((m) => step.chip(m));
+    const errors = [];
     const results = await Promise.allSettled(models.map(async (m, i) => {
       chips[i].run();
-      try {
-        const out = await work(m);
-        chips[i].ok();
-        return { model: m, out };
-      } catch (e) {
-        chips[i].fail(e.message);
-        throw e;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const out = await work(m);
+          chips[i].ok();
+          return { model: m, out };
+        } catch (e) {
+          if (attempt === 2 || ctrl.signal.aborted) {
+            chips[i].fail(e.message);
+            errors.push(`${short(m)} : ${e.message}`);
+            throw e;
+          }
+          chips[i].retry();
+          await new Promise((r) => setTimeout(r, 3000 + i * 500));
+        }
       }
     }));
+    if (errors.length && !ctrl.signal.aborted) step.errors(errors);
     return results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
   }
 
@@ -198,6 +210,7 @@
       } catch (e) {
         c.fail(e.message);
         if (ctrl.signal.aborted) throw e;
+        step.errors([`${short(m)} : ${e.message}`]);
       }
     }
     return null;

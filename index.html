@@ -120,6 +120,7 @@
   .biz-step { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
   .biz-step-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
   .biz-step-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .biz-step-err { font-size: 12px; color: var(--err); margin-top: 6px; }
   .biz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { font-size: 12px; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--line); color: var(--muted); }
   .chip.run { color: var(--accent); border-color: var(--accent); }
@@ -482,8 +483,11 @@ function autoGrow() {
 }
 
 // ---------- Mot de passe (si défini dans Vercel) ----------
+// Une seule fenêtre de mot de passe, même si plusieurs appels la demandent en même temps
+let pwdPromise = null;
 function askPassword() {
-  return new Promise((resolve) => {
+  if (pwdPromise) return pwdPromise;
+  pwdPromise = new Promise((resolve) => {
     $('pwdBox').style.display = 'flex';
     $('pwd').value = '';
     $('pwd').focus();
@@ -491,11 +495,13 @@ function askPassword() {
       $('pwdBox').style.display = 'none';
       store('testeur-ia-pwd', $('pwd').value);
       $('pwdOk').onclick = null; $('pwd').onkeydown = null;
+      pwdPromise = null;
       resolve();
     };
     $('pwdOk').onclick = done;
     $('pwd').onkeydown = (e) => { if (e.key === 'Enter') done(); };
   });
+  return pwdPromise;
 }
 
 // ---------- Envoi ----------
